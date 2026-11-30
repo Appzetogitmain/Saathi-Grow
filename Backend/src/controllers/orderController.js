@@ -121,46 +121,67 @@ const validateStockAvailability = async (items, storeId, storeType) => {
     if (!product) throw new Error(`Product not found: ${productId}`);
 
     const selectedVariant = resolveItemVariant(product, item);
-    let availableStock = selectedVariant?.stock ?? 0;
+    let storeStock = 0;
     let threshold = 10; // Default threshold
 
-    if (!selectedVariant && storeType === 'branch') {
+    if (storeType === 'branch') {
       const branchStock = product.branchStocks?.find(bs => (bs.branchId?._id || bs.branchId)?.toString() === storeId?.toString());
       
       if (!branchStock) {
         if (product.vendor) {
-          availableStock = product.stock || 0;
+          storeStock = product.stock || 0;
           threshold = product.lowStockThreshold || 10;
         } else if (product.isAllBranches) {
           // If available to all branches but not yet initialized for this branch, assume 0 stock
-          availableStock = 0;
+          storeStock = 0;
           threshold = product.lowStockThreshold || 10;
         } else {
           throw new Error(`Product ${product.name} is not available at the selected branch.`);
         }
       } else {
-        availableStock = branchStock.stock || 0;
+        storeStock = branchStock.stock || 0;
         threshold = branchStock.lowStockThreshold || 10;
       }
-    } else if (!selectedVariant && storeType === 'vendor') {
+    } else if (storeType === 'vendor') {
       // For vendor, check if product belongs to this vendor
       if (product.vendor?.toString() !== storeId?.toString()) {
         throw new Error(`Product ${product.name} is not available at the selected vendor.`);
       }
-      availableStock = product.stock || 0;
+      storeStock = product.stock || 0;
       threshold = product.lowStockThreshold || 10;
-    } else if (!selectedVariant) {
+    } else {
       // Global fallback (if no store context, though unlikely in Store-First)
-      availableStock = product.stock || 0;
+      if (product.vendor) {
+        storeStock = product.stock || 0;
+      } else if (product.branchStocks && product.branchStocks.length > 0) {
+        storeStock = product.branchStocks.reduce((sum, bs) => sum + (Number(bs.stock) || 0), 0);
+      } else {
+        storeStock = product.stock || 0;
+      }
       threshold = product.lowStockThreshold || 10;
     }
 
-    const remaining = availableStock - requestedQty;
-    if (availableStock <= 0) {
-      throw new Error(`${product.name} is currently out of stock.`);
+    // Physical store stock cannot be negative
+    const effectivePhysicalStock = Math.max(0, storeStock);
+
+    // If variant is selected, effective stock is capped by physical branch/vendor stock
+    let availableStock = effectivePhysicalStock;
+    if (selectedVariant) {
+      const variantStock = (selectedVariant.stock !== undefined && selectedVariant.stock !== null)
+        ? Math.max(0, Number(selectedVariant.stock) || 0)
+        : effectivePhysicalStock;
+      availableStock = Math.min(variantStock, effectivePhysicalStock);
     }
+
+    const displayName = selectedVariant ? `${product.name} (${selectedVariant.value})` : product.name;
+
+    if (product.status === 'Out of Stock' || effectivePhysicalStock <= 0 || availableStock <= 0) {
+      throw new Error(`${displayName} is currently out of stock.`);
+    }
+
+    const remaining = availableStock - requestedQty;
     if (remaining < 0) {
-      throw new Error(`Only ${availableStock} unit(s) of ${product.name} are currently available.`);
+      throw new Error(`Only ${availableStock} unit(s) of ${displayName} are currently available.`);
     }
   }
   return true;
@@ -634,7 +655,7 @@ export const decrementStock = async (order) => {
               $push: { 
                 branchStocks: { 
                   branchId: branchId, 
-                  stock: -quantity,
+                  stock: 0,
                   lowStockThreshold: 10 
                 } 
               } 
@@ -646,6 +667,9 @@ export const decrementStock = async (order) => {
         if (updatedProduct) {
           console.log(`[STOCK-SUCCESS] Deducted ${quantity} from Branch ${branchId} for Product ${productId}`);
           const currentBS = updatedProduct.branchStocks.find(bs => bs.branchId.toString() === branchId.toString());
+          if (currentBS && currentBS.stock < 0) {
+            currentBS.stock = 0;
+          }
 
           // Also deduct variant stock if variant exists
           let isVariantOutOfStock = false;
@@ -752,6 +776,9 @@ export const decrementStock = async (order) => {
 
         if (updatedProduct) {
           console.log(`[STOCK-SUCCESS] Deducted ${quantity} from Vendor ${targetVendor} for Product ${productId}`);
+          if (updatedProduct.stock < 0) {
+            updatedProduct.stock = 0;
+          }
 
           let isVariantOutOfStock = false;
           if (variantVal && updatedProduct.variants?.length > 0) {

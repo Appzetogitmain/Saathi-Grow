@@ -54,23 +54,24 @@ const ProductCard = memo(({ product, isCompact = false, customTheme, imgPadding,
       effectiveLowStockThreshold = product.lowStockThreshold ?? 10;
     }
   } else if (product.branchStocks && product.branchStocks.length > 0) {
-    // Branch product: check if any branch in nearby stores has stock
+    // Branch product: check if any branch in nearby stores matches
     const matchedBranch = nearbyStores?.find(s => 
       s.type === 'branch' && 
-      product.branchStocks.some(bs => (bs.branchId?._id || bs.branchId)?.toString() === s.id?.toString() && bs.stock > 0)
+      product.branchStocks.some(bs => (bs.branchId?._id || bs.branchId)?.toString() === s.id?.toString())
     );
     if (matchedBranch) {
       const bsEntry = product.branchStocks.find(bs => (bs.branchId?._id || bs.branchId)?.toString() === matchedBranch.id?.toString());
       effectiveStore = matchedBranch;
-      effectiveIsDeliverable = true;
-      effectiveAvailableStock = bsEntry?.stock ?? product.availableStock ?? 999;
+      const bStock = Number(bsEntry?.stock) || 0;
+      effectiveAvailableStock = Math.max(0, bStock);
+      effectiveIsDeliverable = bStock > 0;
       effectiveLowStockThreshold = bsEntry?.lowStockThreshold ?? 10;
     }
   }
 
   // If the product vendor/branch is in nearby stores, override default backend values
-  const isDeliverable = effectiveStore ? effectiveIsDeliverable : (product.isDeliverable !== false);
-  const availableStock = effectiveStore ? effectiveAvailableStock : (product.availableStock ?? product.stock ?? 999);
+  const isDeliverable = effectiveStore ? effectiveIsDeliverable : (product.isDeliverable === true);
+  const availableStock = effectiveStore ? effectiveAvailableStock : Math.max(0, Number(product.availableStock ?? product.stock ?? 0));
   const lowStockThreshold = effectiveStore ? effectiveLowStockThreshold : (product.lowStockThreshold ?? 10);
   
   const isOutOfStock = availableStock <= 0;
@@ -131,7 +132,8 @@ const ProductCard = memo(({ product, isCompact = false, customTheme, imgPadding,
   };
 
   const handleVariantAdd = (variant) => {
-    if (!variant || (variant.stock ?? 0) <= 0) return;
+    const variantStock = Math.min(Number(variant?.stock) || 0, availableStock);
+    if (!variant || variantStock <= 0) return;
     protectAction(() => {
       const variantId = `${productId}::${variant.value}`;
       const isBaseVariant = Number(variant.price) === Number(product.price) ||
@@ -152,13 +154,13 @@ const ProductCard = memo(({ product, isCompact = false, customTheme, imgPadding,
         mrp: variantMrp > 0 ? variantMrp : undefined,
         originalPrice: hasVariantDiscount ? variantMrp : undefined,
         isDeliverable,
-        availableStock: variant.stock,
-        maxAllowed: variant.stock,
+        availableStock: variantStock,
+        maxAllowed: variantStock,
         selectedVariant: {
           type: variant.type || '',
           value: variant.value,
           price: variant.price,
-          stock: variant.stock,
+          stock: variantStock,
           mrp: variant.mrp
         }
       };
@@ -318,7 +320,8 @@ const ProductCard = memo(({ product, isCompact = false, customTheme, imgPadding,
               {availableVariants.map((variant, index) => {
                 const variantCartId = `${productId}::${variant.value}`;
                 const variantInCart = cart.find((item) => item.id === variantCartId);
-                const isOut = (variant.stock ?? 0) <= 0;
+                const variantStock = Math.min(Number(variant?.stock) || 0, availableStock);
+                const isOut = variantStock <= 0;
                 return (
                   <button
                     key={`${variant.value}-${index}`}

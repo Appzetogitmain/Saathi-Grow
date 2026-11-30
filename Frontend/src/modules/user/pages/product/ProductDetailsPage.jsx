@@ -329,7 +329,11 @@ const ProductDetailsPage = () => {
     const hasDiscount = activeMrp > activePrice;
     const activeSavings = hasDiscount ? (activeMrp - activePrice) : 0;
     const activeDiscountPercent = hasDiscount ? Math.round(((activeMrp - activePrice) / activeMrp) * 100) : 0;
-    const activeStock = selectedVariant?.stock ?? product?.availableStock ?? 999;
+    const baseStock = Math.max(0, Number(product?.availableStock ?? product?.stock ?? 0));
+    const variantStock = (selectedVariant?.stock !== undefined && selectedVariant?.stock !== null)
+        ? Math.max(0, Number(selectedVariant.stock) || 0)
+        : baseStock;
+    const activeStock = selectedVariant ? Math.min(variantStock, baseStock) : baseStock;
     const activeWeight = selectedVariant?.value || product?.weight;
     const cartItem = cart.find(item => item.id === cartItemId);
     const quantity = cartItem ? cartItem.quantity : 0;
@@ -348,7 +352,7 @@ const ProductDetailsPage = () => {
             type: selectedVariant.type,
             value: selectedVariant.value,
             price: selectedVariant.price,
-            stock: selectedVariant.stock,
+            stock: activeStock,
             mrp: selectedVariant.mrp
         } : null,
         name: selectedVariant ? `${product.name} (${selectedVariant.value})` : product.name,
@@ -488,7 +492,7 @@ const ProductDetailsPage = () => {
                                 <div className="flex flex-wrap gap-2">
                                     {product.variants.map((variant, index) => {
                                         const isSelected = selectedVariantIndex === index;
-                                        const isVariantOut = (variant.stock ?? 0) <= 0;
+                                        const isVariantOut = (variant.stock ?? 0) <= 0 || baseStock <= 0;
                                         return (
                                             <button
                                                 key={`${variant.value}-${index}`}
