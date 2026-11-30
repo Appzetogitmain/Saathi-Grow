@@ -1,4 +1,6 @@
 # Environment & Secrets
+.env
+.env.*
 *.env
 serviceAccountKey.json
 *.pem
