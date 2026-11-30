@@ -70,7 +70,7 @@ const ProductCard = memo(({ product, isCompact = false, customTheme, imgPadding,
   }
 
   // If the product vendor/branch is in nearby stores, override default backend values
-  const isDeliverable = effectiveStore ? effectiveIsDeliverable : (product.isDeliverable === true);
+  const isDeliverable = effectiveStore ? effectiveIsDeliverable : (product.isDeliverable !== false);
   const availableStock = effectiveStore ? effectiveAvailableStock : Math.max(0, Number(product.availableStock ?? product.stock ?? 0));
   const lowStockThreshold = effectiveStore ? effectiveLowStockThreshold : (product.lowStockThreshold ?? 10);
   
