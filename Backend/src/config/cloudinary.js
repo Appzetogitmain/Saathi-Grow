@@ -32,13 +32,22 @@ try {
  */
 export const getBaseUrl = (req) => {
   if (process.env.APP_URL) {
-    return process.env.APP_URL.replace(/\/$/, '');
+    const configured = process.env.APP_URL.trim().replace(/\/$/, '');
+    return configured.replace(/^http:\/\/((?:[a-z0-9-]+\.)*saathigro\.in)(?::\d+)?(?=\/|$)/i, 'https://$1');
   }
   if (req) {
-    let proto = req.headers?.['x-forwarded-proto'] || req.protocol || 'http';
-    const host = req.headers?.['x-forwarded-host'] || (typeof req.get === 'function' ? req.get('host') : req.headers?.host);
+    let proto = String(req.headers?.['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim().toLowerCase();
+    const rawHost = req.headers?.['x-forwarded-host'] || (typeof req.get === 'function' ? req.get('host') : req.headers?.host);
+    const host = rawHost ? String(rawHost).split(',')[0].trim() : '';
+    const originOrReferer = String(req.headers?.origin || req.headers?.referer || '');
     if (host) {
-      if (host.includes('saathigro.in')) proto = 'https';
+      if (
+        /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host) &&
+        (process.env.NODE_ENV === 'production' || originOrReferer.includes('saathigro.in'))
+      ) {
+        return 'https://api.saathigro.in';
+      }
+      if (/(?:^|\.)saathigro\.in(?::\d+)?$/i.test(host)) proto = 'https';
       return `${proto}://${host}`;
     }
   }

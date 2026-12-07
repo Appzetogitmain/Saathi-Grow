@@ -144,7 +144,7 @@ const getUploadFolderForField = (fieldName = '') => {
   return 'saathigro/category-pages/sections';
 };
 
-const applyUploadedFilesToPayload = async (payload = {}, files = []) => {
+const applyUploadedFilesToPayload = async (payload = {}, files = [], req = null) => {
   const nextPayload = {
     ...payload,
     hero: { ...(payload.hero || {}) },
@@ -161,7 +161,8 @@ const applyUploadedFilesToPayload = async (payload = {}, files = []) => {
 
     const uploadResult = await uploadBufferToCloudinary({
       buffer: file.buffer,
-      folder: getUploadFolderForField(file.fieldname)
+      folder: getUploadFolderForField(file.fieldname),
+      req
     });
 
     uploadedPublicIds.push(uploadResult.public_id);
@@ -655,7 +656,7 @@ export const createCategoryPage = async (req, res) => {
       return res.status(400).json({ message: 'A category page already exists for this category' });
     }
 
-    const { payload, uploadedPublicIds: nextUploadedPublicIds } = await applyUploadedFilesToPayload(body, req.files);
+    const { payload, uploadedPublicIds: nextUploadedPublicIds } = await applyUploadedFilesToPayload(body, req.files, req);
     uploadedPublicIds = nextUploadedPublicIds;
     const status = payload.status === 'published' ? 'published' : 'draft';
 
@@ -718,7 +719,7 @@ export const updateCategoryPage = async (req, res) => {
     }
 
     const previousPublicIds = collectCategoryPagePublicIds(page.toObject());
-    const { payload, uploadedPublicIds: nextUploadedPublicIds } = await applyUploadedFilesToPayload(body, req.files);
+    const { payload, uploadedPublicIds: nextUploadedPublicIds } = await applyUploadedFilesToPayload(body, req.files, req);
     uploadedPublicIds = nextUploadedPublicIds;
     const status = payload.status === 'published' ? 'published' : 'draft';
     const nextHero = sanitizeHero(payload.hero);

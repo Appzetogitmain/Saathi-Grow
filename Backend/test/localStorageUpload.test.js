@@ -57,6 +57,23 @@ test('LOCAL STORAGE: getBaseUrl resolves accurately', () => {
 
   const defaultUrl = getBaseUrl();
   assert.ok(typeof defaultUrl === 'string' && defaultUrl.length > 0);
+
+  const prevAppUrl = process.env.APP_URL;
+  try {
+    delete process.env.APP_URL;
+    const proxiedReq = {
+      protocol: 'http',
+      headers: { host: '127.0.0.1:5000', origin: 'https://saathigro.in' },
+      get: (header) => proxiedReq.headers[header.toLowerCase()]
+    };
+    assert.equal(getBaseUrl(proxiedReq), 'https://api.saathigro.in');
+
+    process.env.APP_URL = 'http://api.saathigro.in/';
+    assert.equal(getBaseUrl(proxiedReq), 'https://api.saathigro.in');
+  } finally {
+    if (prevAppUrl !== undefined) process.env.APP_URL = prevAppUrl;
+    else delete process.env.APP_URL;
+  }
 });
 
 test('LOCAL STORAGE: Multer instances and field middleware are properly configured', () => {

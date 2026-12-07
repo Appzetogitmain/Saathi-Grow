@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import Product from '../src/models/Product.js';
 import Category from '../src/models/Category.js';
 import GlobalSetting from '../src/models/GlobalSetting.js';
-import { updateSettings } from '../src/controllers/settingController.js';
+import { updateSettings, uploadPopupImage } from '../src/controllers/settingController.js';
+import { cloudinary } from '../src/config/cloudinary.js';
 import { preparePopupUpdate, assertAppPopupPublisher } from '../src/services/appPopupService.js';
 import { authorizeAppPopup } from '../src/middleware/appPopupMiddleware.js';
 
@@ -44,6 +45,8 @@ test('unsafe custom destinations and invalid image URLs are rejected', async () 
     await assert.rejects(preparePopupUpdate({ ...popup, actionType: 'custom', actionTarget: target }, popup));
   }
   await assert.rejects(preparePopupUpdate({ ...popup, imageUrl: 'http://example.com/image.png' }, popup));
+  const upgraded = await preparePopupUpdate({ ...popup, imageUrl: 'http://api.saathigro.in/api/uploads/popup-banners/test.png' }, popup);
+  assert.equal(upgraded.imageUrl, 'https://api.saathigro.in/api/uploads/popup-banners/test.png');
   assert.equal((await preparePopupUpdate({ ...popup, actionType: 'custom', actionTarget: 'lowest-prices' }, popup)).actionTarget, '/lowest-prices');
   assert.equal((await preparePopupUpdate({ ...popup, actionType: 'custom', actionTarget: 'https://example.com/offer' }, popup)).actionTarget, 'https://example.com/offer');
 });
@@ -159,4 +162,30 @@ test('ordinary staff notification retains its existing nontransactional dispatch
   assert.equal(res.statusCode, 200); assert.equal(harness.snapshot().records.length, 1);
   assert.equal(harness.snapshot().sent, 1); assert.equal(harness.snapshot().sessions, 0);
   assert.equal(harness.snapshot().popup.version, popup.version);
+});
+
+test('uploadPopupImage forwards request context so uploaded banner resolves to public HTTPS URL', async () => {
+  const prevAppUrl = process.env.APP_URL;
+  delete process.env.APP_URL;
+  const req = {
+    protocol: 'http',
+    headers: { host: '127.0.0.1:5000', origin: 'https://saathigro.in' },
+    get: (name) => req.headers[name.toLowerCase()],
+    file: { buffer: Buffer.from('\x89PNG\r\n\x1a\nfake-popup-image') }
+  };
+  const res = response();
+  try {
+    await uploadPopupImage(req, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.data.success, true);
+    assert.match(res.data.imageUrl, /^https:\/\/api\.saathigro\.in\/.*\/popup-banners\/.*\.png$/);
+    const updated = await preparePopupUpdate({ ...popup, imageUrl: res.data.imageUrl }, popup);
+    assert.equal(updated.imageUrl, res.data.imageUrl);
+  } finally {
+    if (prevAppUrl !== undefined) process.env.APP_URL = prevAppUrl;
+    if (res.data?.imageUrl) {
+      const idx = res.data.imageUrl.indexOf('/popup-banners/');
+      if (idx !== -1) await cloudinary.uploader.destroy(`uploads${res.data.imageUrl.slice(idx)}`);
+    }
+  }
 });

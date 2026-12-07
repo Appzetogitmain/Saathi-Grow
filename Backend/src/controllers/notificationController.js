@@ -228,7 +228,8 @@ export const adminSendNotification = async (req, res) => {
       const uploaded = await uploadBufferToCloudinary({
         buffer: req.file.buffer,
         folder: 'saathigro/notification-images',
-        transformation: [{ width: 1200, height: 800, crop: 'limit', quality: 'auto' }]
+        transformation: [{ width: 1200, height: 800, crop: 'limit', quality: 'auto' }],
+        req
       });
       promotionalImageUrl = uploaded.secure_url;
     }

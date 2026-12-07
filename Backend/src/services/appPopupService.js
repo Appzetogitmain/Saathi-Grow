@@ -20,8 +20,19 @@ export const assertAppPopupPublisher = (body, admin) => {
   }
 };
 
+const normalizePopupImageUrl = (value) => {
+  if (typeof value !== 'string') return defaults.imageUrl;
+  return value.trim().replace(/^http:\/\/((?:[a-z0-9-]+\.)*saathigro\.in)(?::\d+)?(?=\/|$)/i, 'https://$1');
+};
+
 export const normalizePopup = (value = {}) => Object.fromEntries(fields.map(field => [field,
-  field === 'isEnabled' ? value[field] === true : typeof value[field] === 'string' ? value[field].trim() : defaults[field]
+  field === 'isEnabled'
+    ? value[field] === true
+    : field === 'imageUrl'
+      ? normalizePopupImageUrl(value[field])
+      : typeof value[field] === 'string'
+        ? value[field].trim()
+        : defaults[field]
 ]));
 export const popupHasChanged = (incoming, current) => JSON.stringify(normalizePopup(incoming)) !== JSON.stringify(normalizePopup(current));
 

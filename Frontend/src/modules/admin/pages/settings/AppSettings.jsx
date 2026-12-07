@@ -37,7 +37,10 @@ const AppSettings = () => {
             setIsUploadingImage(true);
             const res = await settingApi.uploadPopupBannerImage(token, file);
             if (res.imageUrl) {
-                handlePopupChange('imageUrl', res.imageUrl);
+                const normalizedUrl = String(res.imageUrl)
+                    .trim()
+                    .replace(/^http:\/\/((?:[a-z0-9-]+\.)*saathigro\.in)(?::\d+)?(?=\/|$)/i, 'https://$1');
+                handlePopupChange('imageUrl', normalizedUrl);
                 toast.success('Poster image uploaded successfully!');
             }
         } catch (err) {
@@ -385,6 +388,11 @@ const AppSettings = () => {
                                                 </button>
                                             </div>
                                         </div>
+                                        {!/^https:\/\//i.test(String(settings.appPopup.imageUrl).trim()) && (
+                                            <p className="text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                                                This image link is not HTTPS. Click <strong>Change</strong> to re-upload or enter an <code>https://</code> image URL before enabling the popup.
+                                            </p>
+                                        )}
                                     </div>
                                 ) : (
                                     <div className="space-y-3 max-w-2xl">

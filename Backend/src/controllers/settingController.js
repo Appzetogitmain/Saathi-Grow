@@ -143,7 +143,8 @@ export const uploadPopupImage = async (req, res) => {
     const uploaded = await uploadBufferToCloudinary({
       buffer: req.file.buffer,
       folder: 'saathigro/popup-banners',
-      transformation: [{ width: 1200, height: 800, crop: 'limit', quality: 'auto' }]
+      transformation: [{ width: 1200, height: 800, crop: 'limit', quality: 'auto' }],
+      req
     });
     return res.status(200).json({
       success: true,
