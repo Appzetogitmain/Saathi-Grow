@@ -17,10 +17,11 @@ const toCartResponseItem = (item) => {
     ? (product.variants || []).find(v => v?.value === variantValue)
     : null;
   const variantPrice = variant?.price;
-  const basePrice = product.basePrice || product.price || 0;
-  const resolvedPrice = item.price ?? variantPrice ?? basePrice;
-  const resolvedWeight = item.weight || variantValue || `${product.unitValue || ''} ${product.unitType || ''}`.trim();
-  const resolvedName = item.displayName || (variantValue ? `${product.name} (${variantValue})` : product.name);
+  const basePrice = product.basePrice ?? product.price ?? 0;
+  const resolvedPrice = variantPrice ?? basePrice ?? item.price ?? 0;
+  const resolvedMrp = variant?.mrp ?? product.mrp;
+  const resolvedWeight = variantValue || item.weight || `${product.unitValue || ''} ${product.unitType || ''}`.trim();
+  const resolvedName = variantValue ? `${product.name} (${variantValue})` : (item.displayName || product.name);
   const responseId = variantValue ? `${product._id}::${variantValue}` : String(product._id);
 
   return {
@@ -30,9 +31,16 @@ const toCartResponseItem = (item) => {
     productId: product._id,
     quantity: item.quantity,
     price: resolvedPrice,
+    mrp: resolvedMrp,
     weight: resolvedWeight,
     name: resolvedName,
-    selectedVariant: item.selectedVariant?.value ? item.selectedVariant : null
+    selectedVariant: variantValue ? {
+      type: variant?.type || item.selectedVariant?.type || '',
+      value: variantValue,
+      price: resolvedPrice,
+      stock: variant?.stock,
+      mrp: variant?.mrp
+    } : null
   };
 };
 

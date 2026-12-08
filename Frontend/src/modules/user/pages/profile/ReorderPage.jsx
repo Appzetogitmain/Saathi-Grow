@@ -25,33 +25,53 @@ const ReorderPage = () => {
                     const data = await fetchOrderDetails(token, id);
                     setOrder(data);
                     
-                    // Initialize items with their original quantities, checking stock availability
+                    // Initialize items with their live prices and stock availability
                     const initialItems = data.items.map(item => {
-                        const product = item.product;
-                        let availableStock = 0;
-                        let threshold = product?.lowStockThreshold || 10;
-                        
-                        const branchId = data.branchId?._id || data.branchId;
-                        const vendorId = data.vendorId?._id || data.vendorId || data.vendor?._id || data.vendor;
+                        const product = item.product && typeof item.product === 'object' ? item.product : null;
+                        const productId = product?._id || item.product;
+                        let physicalStock = 0;
 
-                        if (branchId) {
+                        const branchId = data.branchId?._id || data.branchId;
+
+                        if (branchId && product) {
                             const branchStock = product?.branchStocks?.find(bs => (bs.branchId?._id || bs.branchId)?.toString() === branchId.toString());
-                            availableStock = branchStock ? branchStock.stock : 0;
-                            threshold = branchStock ? (branchStock.lowStockThreshold || 10) : threshold;
-                        } else {
-                            availableStock = product?.stock || 0;
+                            physicalStock = Math.max(0, Number(branchStock?.stock) || 0);
+                        } else if (product) {
+                            physicalStock = Math.max(0, Number(product?.stock) || 0);
                         }
 
+                        const variantValue = item.selectedVariant?.value;
+                        const matchedVariant = variantValue && product?.variants
+                            ? product.variants.find(v => v?.value === variantValue)
+                            : null;
+                        const rawVariantStock = (matchedVariant?.stock !== undefined && matchedVariant?.stock !== null)
+                            ? Math.max(0, Number(matchedVariant.stock) || 0)
+                            : physicalStock;
+                        const variantStock = matchedVariant
+                            ? Math.min(rawVariantStock, physicalStock)
+                            : physicalStock;
+                        const availableStock = product ? variantStock : 0;
+                        const livePrice = Number(matchedVariant?.price ?? product?.basePrice ?? product?.price ?? item.price ?? 0);
                         const isOutOfStock = availableStock <= 0;
+                        const resolvedWeight = variantValue || item.weight || (product?.unitValue != null ? `${product.unitValue} ${product.unitType || ''}`.trim() : '');
 
                         return {
-                            productId: product?._id || item.product,
+                            productId,
                             name: item.name,
-                            price: item.price,
-                            image: item.image,
-                            quantity: isOutOfStock ? 0 : (item.quantity || 1),
+                            price: livePrice,
+                            image: item.image || product?.image,
+                            weight: resolvedWeight,
+                            availableStock,
+                            selectedVariant: variantValue ? {
+                                type: matchedVariant?.type || item.selectedVariant?.type || '',
+                                value: variantValue,
+                                price: livePrice,
+                                stock: availableStock,
+                                mrp: matchedVariant?.mrp
+                            } : null,
+                            quantity: isOutOfStock ? 0 : Math.min(item.quantity || 1, availableStock),
                             isOutOfStock,
-                            originalPrice: item.price
+                            originalPrice: livePrice
                         };
                     });
                     setItems(initialItems);
@@ -89,15 +109,20 @@ const ReorderPage = () => {
             await clearCart();
             
             itemsToOrder.forEach(item => {
+                const variantVal = item.selectedVariant?.value;
+                const cartId = variantVal ? `${item.productId}::${variantVal}` : item.productId;
                 const productToCart = {
-                    id: item.productId,
+                    id: cartId,
                     _id: item.productId,
+                    productId: item.productId,
                     name: item.name,
                     price: item.price,
                     image: item.image,
+                    weight: item.weight || undefined,
+                    selectedVariant: item.selectedVariant || null,
                     isDeliverable: true,
-                    availableStock: 999,
-                    maxAllowed: 999
+                    availableStock: item.availableStock,
+                    maxAllowed: item.availableStock
                 };
                 addToCart(productToCart, item.quantity);
             });

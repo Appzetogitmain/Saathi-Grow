@@ -33,18 +33,39 @@ import { processOrderDeliveryReferral } from '../services/referralService.js';
 // import { triggerAutoAssignmentForOrder } from './adminDeliveryController.js';
 
 /**
- * Enrich order items with physicalLocation from the product document.
- * This ensures receivers/pickers can locate products in the warehouse/store.
+ * Resolve matching variant entry from product document for an order item.
+ */
+const resolveItemVariant = (product, item) => {
+  const variantValue = item?.selectedVariant?.value;
+  if (!variantValue) return null;
+  const variants = product?.variants || [];
+  return variants.find((v) => v?.value === variantValue) || null;
+};
+
+/**
+ * Resolve authoritative unit price from live Product document.
+ */
+const resolveVerifiedItemPrice = (product, item, selectedVariant = resolveItemVariant(product, item)) => {
+  if (!product) return Number(item?.price) || 0;
+  return Number(selectedVariant?.price ?? product.basePrice ?? product.price ?? item?.price ?? 0);
+};
+
+/**
+ * Enrich order items with physicalLocation and authoritative live unit price
+ * from the product document so persisted item prices always match subTotal.
  */
 export const enrichItemsWithLocations = async (items) => {
   return Promise.all(items.map(async (item) => {
     try {
       const productId = item.product?._id || item.product;
-      const product = await Product.findById(productId).select('physicalLocation unitValue unitType').lean();
-      const variantValue = item.selectedVariant?.value || '';
+      const query = Product.findById(productId).select('physicalLocation unitValue unitType basePrice price variants');
+      const product = typeof query?.lean === 'function' ? await query.lean() : await query;
+      const selectedVariant = resolveItemVariant(product, item);
+      const verifiedPrice = resolveVerifiedItemPrice(product, item, selectedVariant);
+      const variantValue = selectedVariant?.value || item.selectedVariant?.value || '';
       const weight =
-        item.weight ||
         variantValue ||
+        item.weight ||
         (product?.unitValue != null
           ? `${product.unitValue} ${product.unitType || ''}`.trim()
           : '') ||
@@ -52,13 +73,14 @@ export const enrichItemsWithLocations = async (items) => {
 
       return {
         ...item,
+        price: verifiedPrice,
         weight,
-        selectedVariant: item.selectedVariant?.value
+        selectedVariant: variantValue
           ? {
-              type: item.selectedVariant.type || '',
-              value: item.selectedVariant.value,
-              price: item.selectedVariant.price,
-              stock: item.selectedVariant.stock
+              type: selectedVariant?.type || item.selectedVariant?.type || '',
+              value: variantValue,
+              price: verifiedPrice,
+              stock: selectedVariant?.stock ?? item.selectedVariant?.stock
             }
           : undefined,
         physicalLocation: product?.physicalLocation || item.physicalLocation || null
@@ -103,12 +125,7 @@ const validateStoreDistance = async (storeId, storeType, userLocation) => {
   return true;
 };
 
-const resolveItemVariant = (product, item) => {
-  const variantValue = item?.selectedVariant?.value;
-  if (!variantValue) return null;
-  const variants = product?.variants || [];
-  return variants.find((v) => v?.value === variantValue) || null;
-};
+  // Keep single source of truth via top-level resolveItemVariant / resolveVerifiedItemPrice
 
 const validateStockAvailability = async (items, storeId, storeType) => {
   if (!items || items.length === 0) return true;
@@ -190,6 +207,7 @@ const validateStockAvailability = async (items, storeId, storeType) => {
 export const computeBillDetails = async (items, options = {}) => {
   const { promoId = null, userId = null, orderSource = null, isImmediate = false } = options;
   let subTotal = 0;
+  const verifiedItems = [];
 
   // Validate each item against the actual database to prevent frontend price manipulation
   for (const item of items) {
@@ -198,8 +216,19 @@ export const computeBillDetails = async (items, options = {}) => {
     if (!product) throw new Error(`Product mapping failed for identifier: ${productId}`);
 
     const selectedVariant = resolveItemVariant(product, item);
-    const verifiedPrice = selectedVariant?.price ?? product.basePrice ?? product.price ?? 0;
-    subTotal += verifiedPrice * item.quantity;
+    const verifiedPrice = resolveVerifiedItemPrice(product, item, selectedVariant);
+    const qty = Number(item.quantity) || 0;
+    subTotal += verifiedPrice * qty;
+    verifiedItems.push({
+      product: String(product._id || productId),
+      price: verifiedPrice,
+      quantity: qty,
+      selectedVariant: selectedVariant ? {
+        type: selectedVariant.type || '',
+        value: selectedVariant.value,
+        price: verifiedPrice
+      } : null
+    });
   }
 
   // Get live global settings
@@ -320,7 +349,8 @@ export const computeBillDetails = async (items, options = {}) => {
     promoId: appliedPromo?._id || null,
     promoCode: appliedPromo?.code || null,
     freeGift: (appliedPromo?.discountType === 'FreeGift') ? appliedPromo.freeGift : null,
-    discountType: appliedPromo?.discountType || null
+    discountType: appliedPromo?.discountType || null,
+    verifiedItems
   };
 };
 
@@ -1711,14 +1741,14 @@ export const getOrderById = async (req, res) => {
     if (mongoose.Types.ObjectId.isValid(id)) {
       order = await Order.findById(id)
         .populate('user', 'name email phone')
-        .populate('items.product', 'name category image unitValue unitType branchStocks stock lowStockThreshold')
+        .populate('items.product', 'name category image unitValue unitType basePrice price variants branchStocks stock lowStockThreshold')
         .populate('deliveryPartnerId', 'name phone profileImage vehicleType vehicleNumber currentLocation locationUpdatedAt currentHeading')
         .populate('branchId', 'name address location')
         .populate('vendor', 'storeName address location');
     } else {
       order = await Order.findOne({ orderId: id })
         .populate('user', 'name email phone')
-        .populate('items.product', 'name category image unitValue unitType branchStocks stock lowStockThreshold')
+        .populate('items.product', 'name category image unitValue unitType basePrice price variants branchStocks stock lowStockThreshold')
         .populate('deliveryPartnerId', 'name phone profileImage vehicleType vehicleNumber currentLocation locationUpdatedAt currentHeading')
         .populate('branchId', 'name address location')
         .populate('vendor', 'storeName address location');

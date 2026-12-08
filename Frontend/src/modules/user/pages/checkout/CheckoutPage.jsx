@@ -95,13 +95,14 @@ const CheckoutPage = () => {
         landmark: ''
     });
     const navigate = useNavigate();
+    const verifiedSubTotal = billDetails?.subTotal ?? cartTotal;
     const itemTotalOriginal = cart.reduce((acc, item) => {
         const itemOriginal = (item.originalPrice && Number(item.originalPrice) > Number(item.price))
             ? Number(item.originalPrice)
             : ((item.mrp && Number(item.mrp) > Number(item.price)) ? Number(item.mrp) : Number(item.price));
         return acc + itemOriginal * item.quantity;
     }, 0);
-    const productSavings = Math.max(0, itemTotalOriginal - cartTotal);
+    const productSavings = Math.max(0, itemTotalOriginal - verifiedSubTotal);
     const isCityOnlySelection = (loc) => {
         if (!loc) return false;
         const address = (loc.address || '').trim().toLowerCase();
@@ -476,16 +477,31 @@ const CheckoutPage = () => {
 
         setIsPlacing(true);
 
+        const verifiedMap = new Map(
+            (billDetails?.verifiedItems || []).map((v) => [
+                `${v.product}::${v.selectedVariant?.value || ''}`,
+                v.price
+            ])
+        );
+
         const orderData = {
-            items: cart.map(item => ({
-                product: item.productId || item.id || item._id,
-                quantity: item.quantity,
-                price: item.price,
-                name: item.name,
-                image: item.image,
-                weight: item.weight || item.selectedVariant?.value || null,
-                selectedVariant: item.selectedVariant || null
-            })),
+            items: cart.map(item => {
+                const productId = item.productId || item.id || item._id;
+                const variantValue = item.selectedVariant?.value || '';
+                const verifiedPrice = verifiedMap.get(`${String(productId)}::${variantValue}`);
+                return {
+                    product: productId,
+                    quantity: item.quantity,
+                    price: verifiedPrice ?? item.price,
+                    name: item.name,
+                    image: item.image,
+                    weight: item.weight || item.selectedVariant?.value || null,
+                    selectedVariant: item.selectedVariant ? {
+                        ...item.selectedVariant,
+                        price: verifiedPrice ?? item.selectedVariant.price
+                    } : null
+                };
+            }),
             shippingAddress: {
                 name: user?.name,
                 phone: user?.phone,
@@ -1294,7 +1310,7 @@ const CheckoutPage = () => {
                                 {productSavings > 0 && (
                                     <span className="line-through text-gray-400 dark:text-zinc-500 font-normal">₹{itemTotalOriginal}</span>
                                 )}
-                                <span className="text-gray-900 dark:text-white">₹{cartTotal}</span>
+                                <span className="text-gray-900 dark:text-white">₹{verifiedSubTotal}</span>
                             </div>
                         </div>
                         {productSavings > 0 && (
