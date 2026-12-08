@@ -183,6 +183,11 @@ const QuickRestockModal = ({ isOpen, onClose, product, onSuccess }) => {
                                             </button>
                                         ))}
                                     </div>
+                                    {!selectedVariant && variants.some(v => (Number(v.stock) || 0) <= 0) && (
+                                        <p className="text-[10px] text-amber-600 font-medium mt-1.5">
+                                            Tip: Select a variant above if you also want to add stock to that specific variant.
+                                        </p>
+                                    )}
                                 </div>
                             )}
 

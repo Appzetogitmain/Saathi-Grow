@@ -15,6 +15,7 @@ import { showDeleteConfirmation, showSuccessAlert, showErrorAlert } from '../../
 import { toast } from 'react-toastify';
 import PageInfoTooltip from '../../../../common/components/modals/PageInfoTooltip';
 import { pageInfoData } from '../../../../common/data/pageInfoData';
+import { subscribeToEvent } from '../../../../services/socketService';
 import * as XLSX from 'xlsx';
 
 const ProductStatusBadge = ({ status }) => {
@@ -263,6 +264,16 @@ const AllProducts = () => {
 
     useEffect(() => {
         fetchData();
+    }, [fetchData]);
+
+    useEffect(() => {
+        const handleRestock = () => fetchData();
+        const unsubscribeRestock = subscribeToEvent('PRODUCT_RESTOCKED', handleRestock);
+        window.addEventListener('onProductRestocked', handleRestock);
+        return () => {
+            if (unsubscribeRestock) unsubscribeRestock();
+            window.removeEventListener('onProductRestocked', handleRestock);
+        };
     }, [fetchData]);
 
     useEffect(() => {
