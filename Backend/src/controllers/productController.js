@@ -2779,7 +2779,9 @@ export const quickRestock = async (req, res) => {
       if (selectedVariant) selectedVariant.stock = (Number(selectedVariant.stock) || 0) + numAmount;
 
       if (product.status !== 'Draft') {
-        product.status = determineProductStatus(product.branchStocks, product.stock, product.lowStockThreshold);
+        product.status = targetBranchId
+          ? determineProductStatus(product.branchStocks)
+          : determineProductStatus([], product.stock, product.lowStockThreshold);
       }
 
       await product.save();
@@ -2827,18 +2829,20 @@ export const quickRestock = async (req, res) => {
     }
 
     // Real-time broadcast that product was restocked so toasts/badges update
-    try {
-      const { io } = await import('../app.js');
-      io.emit('PRODUCT_RESTOCKED', {
-        productId: product._id.toString(),
-        name: product.name,
-        branchId: targetBranchId ? targetBranchId.toString() : null,
-        variantValue: variantValue || null,
-        addedStock: numAmount,
-        status: product.status
-      });
-    } catch (sockErr) {
-      console.warn('Socket restock emit failed:', sockErr.message);
+    if (process.env.SKIP_SOCKET_EMIT !== 'true') {
+      try {
+        const { io } = await import('../app.js');
+        io.emit('PRODUCT_RESTOCKED', {
+          productId: product._id.toString(),
+          name: product.name,
+          branchId: targetBranchId ? targetBranchId.toString() : null,
+          variantValue: variantValue || null,
+          addedStock: numAmount,
+          status: product.status
+        });
+      } catch (sockErr) {
+        console.warn('Socket restock emit failed:', sockErr.message);
+      }
     }
 
     return res.status(200).json({
