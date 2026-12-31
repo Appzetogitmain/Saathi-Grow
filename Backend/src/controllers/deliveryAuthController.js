@@ -163,9 +163,18 @@ export const requestOTP = async (req, res) => {
     await partner.save();
 
     if (!isTestNumber) {
-      await smsService.sendOTP(phone, otp);
+      const smsResult = await smsService.sendOTP(phone, otp);
+      if (!smsResult?.success) {
+        partner.otp = undefined;
+        partner.otpExpires = undefined;
+        await partner.save();
+        return res.status(502).json({
+          success: false,
+          message: 'We could not send the OTP. Please try again.'
+        });
+      }
     } else {
-      console.log(`🧪 Test Partner Number Detected: ${phone} - Using default OTP: 123456`);
+      console.log(`🧪 Test Partner Number Detected: ******${String(phone).slice(-4)}`);
     }
 
     res.status(200).json({

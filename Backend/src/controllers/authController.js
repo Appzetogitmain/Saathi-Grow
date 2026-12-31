@@ -56,9 +56,22 @@ export const requestOTP = async (req, res) => {
 
     // Send SMS only for non-test numbers
     if (!isTestNumber) {
-      await smsService.sendOTP(phone, otp);
+      const smsResult = await smsService.sendOTP(phone, otp);
+      if (!smsResult?.success) {
+        if (user) {
+          user.otp = undefined;
+          user.otpExpires = undefined;
+          await user.save();
+        } else {
+          await Otp.deleteOne({ phone });
+        }
+        return res.status(502).json({
+          success: false,
+          message: 'We could not send the OTP. Please try again.'
+        });
+      }
     } else {
-      console.log(`🧪 Test Number Detected: ${phone} - Using default OTP: 123456`);
+      console.log(`Test Number Detected: ******${String(phone).slice(-4)}`);
     }
 
     res.status(200).json({
@@ -223,7 +236,20 @@ export const resendOTP = async (req, res) => {
     }
 
     if (!isTestNumber) {
-      await smsService.sendOTP(phone, otp);
+      const smsResult = await smsService.sendOTP(phone, otp);
+      if (!smsResult?.success) {
+        if (user) {
+          user.otp = undefined;
+          user.otpExpires = undefined;
+          await user.save();
+        } else {
+          await Otp.deleteOne({ phone });
+        }
+        return res.status(502).json({
+          success: false,
+          message: 'We could not send the OTP. Please try again.'
+        });
+      }
     }
 
     res.json({ success: true, message: 'OTP resent successfully' });
